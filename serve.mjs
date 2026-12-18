@@ -56,17 +56,26 @@ function chart(req, res) {
 }
 
 function proxy(req, res) {
-  // Viewer assets and API calls use plain paths. Preserve raw queries
-  // (including the comma-separated MMSI list used for track requests).
+  // Build an origin-relative path from individual segments.
   const [path, query] = req.url.split(/\?(.*)/s);
   if (!/^\/[a-zA-Z0-9_./-]*$/.test(path) || path.split('/').includes('..') ||
       (query && !/^[a-zA-Z0-9_.,%~&=:+/-]+$/.test(query))) {
     res.writeHead(400).end();
     return;
   }
-  const inject = path === '/custom/plugins.js';
+  const route = path.split('/').map(encodeURIComponent).join('/');
+  // AIS-catcher uses both key=value parameters and bare comma-separated
+  // lists of vessel IDs. Keep these delimiters while encoding each value.
+  let search;
+  try {
+    search = query?.replace(/[^&=,+]+/g, part => encodeURIComponent(decodeURIComponent(part)));
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
+  const inject = route === '/custom/plugins.js';
   const upstream = request('http://127.0.0.1:8100/', {
-    path: query ? `${path}?${query}` : path,
+    path: search ? `${route}?${search}` : route,
     method: req.method, agent: false,
     headers: {'Accept-Encoding': 'identity'},
   }, response => {

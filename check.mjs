@@ -19,6 +19,10 @@ for (const range of ['bytes=-0', 'bytes=-', 'bytes=8-7', `bytes=${size}-`]) {
   assert.equal(invalid.status, 416);
   assert.equal(invalid.headers.get('content-range'), `bytes */${size}`);
 }
+for (const path of ['//example.invalid', '/%2Fexample.invalid', '/api/test?bad=%ZZ']) {
+  const rejected = await fetch(`${origin}${path}`, {redirect: 'manual'});
+  assert.equal(rejected.status, 400);
+}
 const script = await fetch(`${origin}/script.js`, {headers: {'Accept-Encoding': 'identity'}});
 assert.equal(script.status, 200);
 assert.equal(script.headers.get('content-encoding'), null);
