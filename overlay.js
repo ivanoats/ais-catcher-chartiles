@@ -26,11 +26,6 @@ window.loadPlugins = function () {
   const label = (text, color, font) => new Style({text: new Text({
     text, font, fill: new Fill({color}), stroke: new Stroke({color: '#fff', width: 3}),
   })});
-  function markColor(key) {
-    if (key === 'LIGHTS') return '#782a9f';
-    if (['WRECKS', 'UWTROC', 'OBSTRN'].includes(key)) return '#ab1746';
-    return '#134942';
-  }
   const marks = new Map(Object.entries(symbols).map(([key, text]) => [
     key, label(text, markColor(key), 'bold 19px sans-serif'),
   ]));
@@ -67,3 +62,9 @@ window.loadPlugins = function () {
   document.getElementById('map').append(notice);
   source.on('tileloaderror', () => { notice.textContent = 'CharTiles · Chart tile failed to load · Not for navigation'; });
 };
+
+function markColor(key) {
+  if (key === 'LIGHTS') return '#782a9f';
+  if (['WRECKS', 'UWTROC', 'OBSTRN'].includes(key)) return '#ab1746';
+  return '#134942';
+}

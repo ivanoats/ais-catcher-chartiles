@@ -56,13 +56,17 @@ function chart(req, res) {
 }
 
 function proxy(req, res) {
-  // Only assign the path and query. The viewer destination is fixed.
-  const target = new URL('http://127.0.0.1:8100/');
+  // Viewer assets and API calls use plain paths. Preserve raw queries
+  // (including the comma-separated MMSI list used for track requests).
   const [path, query] = req.url.split(/\?(.*)/s);
-  target.pathname = path;
-  target.search = query ?? '';
-  const inject = target.pathname === '/custom/plugins.js';
-  const upstream = request(target, {
+  if (!/^\/[a-zA-Z0-9_./-]*$/.test(path) || path.split('/').includes('..') ||
+      (query && !/^[a-zA-Z0-9_.,%~&=:+/-]+$/.test(query))) {
+    res.writeHead(400).end();
+    return;
+  }
+  const inject = path === '/custom/plugins.js';
+  const upstream = request('http://127.0.0.1:8100/', {
+    path: query ? `${path}?${query}` : path,
     method: req.method, agent: false,
     headers: {'Accept-Encoding': 'identity'},
   }, response => {
