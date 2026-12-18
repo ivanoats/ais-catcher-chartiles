@@ -1,68 +1,117 @@
+import {createGunzip} from 'node:zlib';
 import {build} from 'esbuild';
-import {createServer, get} from 'node:http';
+import {createServer, request} from 'node:http';
 import {createReadStream, statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pipeline} from 'node:stream';
 import {fileURLToPath} from 'node:url';
 
 const sha = 'ed4b50f2d900854efd555422b22cae36b44fd86c17dee7c170c39a9a728f9502';
-const archive = process.argv[2] || new URL('./puget.pmtiles', import.meta.url);
+const archive = new URL('./puget.pmtiles', import.meta.url);
 const {size} = statSync(archive);
 const hash = createHash('sha256');
 for await (const chunk of createReadStream(archive)) hash.update(chunk);
-if (hash.digest('hex') !== sha) throw Error('Expected the December 15 Puget Sound archive');
+if (hash.digest('hex') !== sha) throw new Error('Expected the December 15 Puget Sound archive');
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL('./overlay.js', import.meta.url))],
   bundle: true, write: false, minify: true, format: 'iife',
 });
-const origin = 'http://127.0.0.1:18110';
+const port = Number(process.env.PREVIEW_PORT || 18110);
+const origin = `http://127.0.0.1:${port}`;
 const start = '/?tab=map&lat=47.665&lon=-122.435&zoom=12.7&map_day=CharTiles&map_night=CharTiles&map_overlay=ENC+depths&map_overlay=ENC+marks';
 
-function chart(req, res) {
-  const range = req.headers.range;
-  const match = range?.match(/^bytes=(\d+)-(\d*)$/);
-  const from = Number(match?.[1] || 0);
-  const to = Math.min(size - 1, Number(match?.[2] || size - 1));
-  if (range && (!match || from > to)) {
-    return res.writeHead(416, {'Content-Range': 'bytes */' + size}).end();
+function parseRange(value) {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(value);
+  if (!match) return null;
+  const [, first, last] = match;
+  if (!first) {
+    const count = Number(last);
+    return count > 0 ? [Math.max(0, size - count), size - 1] : null;
   }
-  res.writeHead(range ? 206 : 200, {
-    'Accept-Ranges': 'bytes', 'Content-Type': 'application/octet-stream',
-    'Content-Length': to - from + 1, ETag: '"' + sha + '"',
-    ...(range && {'Content-Range': `bytes ${from}-${to}/${size}`}),
-  });
-  if (req.method === 'HEAD') return res.end();
-  pipeline(createReadStream(archive, {start: from, end: to}), res, () => {});
+  const from = Number(first);
+  const to = last ? Math.min(size - 1, Number(last)) : size - 1;
+  return from <= to ? [from, to] : null;
 }
 
-// Keep the live viewer and polling code intact. Never forward browser credentials.
-createServer((req, res) => {
-  if (req.headers.host !== '127.0.0.1:18110' ||
-      (req.headers.origin && req.headers.origin !== origin) ||
-      req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate')
-    return res.writeHead(403).end();
-  if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
-  const path = req.url.split('?')[0];
-  if (path === '/puget.pmtiles') return chart(req, res);
-  if (req.url === '/') return res.writeHead(302, {Location: start}).end();
-  const inject = path === '/custom/plugins.js';
-  const upstream = get({hostname: '127.0.0.1', port: 8100, path: req.url,
-    agent: false, headers: {'Accept-Encoding': inject ? 'identity' : 'gzip'}}, response => {
-    const headers = {...response.headers};
-    delete headers['set-cookie'];
-    if (inject) delete headers['content-length'];
-    res.writeHead(response.statusCode, headers);
+function chart(req, res) {
+  const range = req.method === 'GET' && req.headers.range;
+  const bounds = range ? parseRange(range) : [0, size - 1];
+  if (!bounds) {
+    res.writeHead(416, {'Content-Range': `bytes */${size}`}).end();
+    return;
+  }
+  const [from, to] = bounds;
+  res.writeHead(range ? 206 : 200, {
+    'Accept-Ranges': 'bytes', 'Content-Type': 'application/octet-stream',
+    'Content-Length': to - from + 1, ETag: `"${sha}"`,
+    ...(range && {'Content-Range': `bytes ${from}-${to}/${size}`}),
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  pipeline(createReadStream(archive, {start: from, end: to}), res, error => {
+    if (error && error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(error);
+  });
+}
+
+function proxy(req, res) {
+  // Only assign the path and query. The viewer destination is fixed.
+  const target = new URL('http://127.0.0.1:8100/');
+  const [path, query] = req.url.split(/\?(.*)/s);
+  target.pathname = path;
+  target.search = query ?? '';
+  const inject = target.pathname === '/custom/plugins.js';
+  const upstream = request(target, {
+    method: req.method, agent: false,
+    headers: {'Accept-Encoding': 'identity'},
+  }, response => {
     response.on('error', () => res.destroy());
-    if (!inject || response.statusCode !== 200) return response.pipe(res);
-    response.pipe(res, {end: false});
-    response.on('end', () => {
+    // Only copy viewer content metadata. Never relay redirects or cookies.
+    for (const key of ['content-type', 'cache-control', 'content-security-policy',
+      'x-content-type-options', 'referrer-policy', 'vary', 'content-length']) {
+      if (response.headers[key] !== undefined) res.setHeader(key, response.headers[key]);
+    }
+    const append = inject && response.statusCode === 200;
+    // Some built-in assets are always gzip, even after requesting identity.
+    const compressed = response.headers['content-encoding'] === 'gzip';
+    if (append || compressed) res.removeHeader('content-length');
+    res.writeHead(response.statusCode);
+    if (req.method === 'HEAD') {
+      response.resume();
+      res.end();
+      return;
+    }
+    const body = compressed ? response.pipe(createGunzip()) : response;
+    if (compressed) body.on('error', () => res.destroy());
+    body.pipe(res, {end: !append});
+    if (append) body.on('end', () => {
       res.write('\n;');
       res.end(bundle.outputFiles[0].contents);
     });
   });
   res.on('close', () => upstream.destroy());
   upstream.on('error', () => {
-    if (!res.headersSent) res.writeHead(502);
-    res.end('Cannot reach AIS-catcher on port 8100');
+    if (res.headersSent) res.destroy();
+    else res.writeHead(502).end('Cannot reach AIS-catcher on port 8100');
   });
-}).listen(18110, '127.0.0.1', () => console.log(origin));
+  upstream.end();
+}
+
+createServer((req, res) => {
+  if (req.headers.host !== new URL(origin).host ||
+      (req.headers.origin && req.headers.origin !== origin) ||
+      (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate')) {
+    res.writeHead(403).end(`Open ${origin}/ locally`);
+  } else if (!['GET', 'HEAD'].includes(req.method)) {
+    res.writeHead(405, {Allow: 'GET, HEAD'}).end();
+  } else if (!req.url.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) {
+    res.writeHead(400).end();
+  } else if (req.url.split('?')[0] === '/puget.pmtiles') {
+    chart(req, res);
+  } else if (req.url === '/') {
+    res.writeHead(302, {Location: start}).end();
+  } else {
+    proxy(req, res);
+  }
+}).listen(port, '127.0.0.1', () => console.log(origin));

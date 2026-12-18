@@ -26,26 +26,36 @@ window.loadPlugins = function () {
   const label = (text, color, font) => new Style({text: new Text({
     text, font, fill: new Fill({color}), stroke: new Stroke({color: '#fff', width: 3}),
   })});
+  function markColor(key) {
+    if (key === 'LIGHTS') return '#782a9f';
+    if (['WRECKS', 'UWTROC', 'OBSTRN'].includes(key)) return '#ab1746';
+    return '#134942';
+  }
   const marks = new Map(Object.entries(symbols).map(([key, text]) => [
-    key, label(text, key === 'LIGHTS' ? '#782a9f' :
-      ['WRECKS','UWTROC','OBSTRN'].includes(key) ? '#ab1746' : '#134942', 'bold 19px sans-serif'),
+    key, label(text, markColor(key), 'bold 19px sans-serif'),
   ]));
   const base = layer(f => {
     if (f.get('layer') === 'LNDARE') return land;
     if (f.get('layer') === 'COALNE') return coast;
+    return undefined;
   }, {background: '#edf3f4'});
   api.addTileLayer('CharTiles', base);
   api.addOverlayLayer('ENC depths', layer(f => {
     if (f.get('layer') === 'DEPCNT') return contour;
-    if (f.get('layer') !== 'DEPARE') return;
-    const d = f.get('DRVAL1');
-    if (Number.isFinite(d) && d < 9.1) return bands[[0, 3.6, 5.4].filter(t => d >= t).length];
+    if (f.get('layer') !== 'DEPARE') return undefined;
+    const lower = f.get('DRVAL1');
+    // Negative lower bounds select the green intertidal band.
+    if (Number.isFinite(lower) && lower < 9.1) return bands[[0, 3.6, 5.4].filter(t => lower >= t).length];
+    return undefined;
   }));
   api.addOverlayLayer('ENC marks', layer(f => marks.get(f.get('layer')), {declutter: true}));
+  const soundings = new Map();
   api.addOverlayLayer('ENC soundings (m)', layer((f, resolution) => {
-    const d = f.get('depth_m');
-    if (resolution <= 10 && f.get('layer') === 'SOUNDG' && Number.isFinite(d))
-      return label(String(d), '#16455c', '12px sans-serif');
+    if (resolution > 10 || f.get('layer') !== 'SOUNDG') return undefined;
+    const depth = f.get('depth_m');
+    if (!Number.isFinite(depth)) return undefined;
+    if (!soundings.has(depth)) soundings.set(depth, label(String(depth), '#16455c', '12px sans-serif'));
+    return soundings.get(depth);
   }, {declutter: true}));
 
   // AIS-catcher appends URL overlays to saved preferences on each launch.

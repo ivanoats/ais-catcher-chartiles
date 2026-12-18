@@ -26,8 +26,9 @@ curl -fL -o puget.pmtiles https://chartiles-data.ivanstorck.workers.dev/charts/e
 npm start
 ```
 
-If you already have this exact archive, skip the download and use
-`npm start -- /path/to/chart.pmtiles`.
+If you already have this exact archive, skip the download and create a symlink
+with `ln -s /absolute/path/to/chart.pmtiles puget.pmtiles` before running
+`npm start`. The server always reads `puget.pmtiles` beside the script.
 
 Open <http://127.0.0.1:18110/> and dismiss the first-visit About dialog.
 The map opens off Shilshole Bay in Seattle. Choose **Map layers and styling**
@@ -38,6 +39,9 @@ at lower right to change opacity or switch overlays.
 - **ENC marks** uses diamonds for buoys, triangles for beacons, stars for
   lights, crosses for wrecks, plus signs for rocks and squares for obstructions.
 - **ENC soundings (m)** shows individual depths in meters at zoom 14 and up.
+
+To run a second preview, set `PREVIEW_PORT` to the same port for both
+`npm start` and `npm test`. The default is 18110.
 
 Stop the preview with Ctrl-C. The receiver keeps running.
 
@@ -58,6 +62,14 @@ Keep the proxy local. It exposes the receiver's GET endpoints and is intended
 for an unauthenticated viewer. Do not expose it to the network or use it
 as an administrative proxy.
 
+### OpenLayers compatibility
+
+AIS-catcher v0.71 (cb8afe17) and this plugin both pin OpenLayers 10.9.0.
+The viewer exposes layers and styles on `window.ol`, but omits the vector tile
+source and MVT decoder that `ol-pmtiles` needs. The bundle therefore includes
+a second copy of those OpenLayers modules. Check the viewer's OpenLayers
+version before upgrading either side and retest chart rendering and controls.
+
 ## Check the live viewer
 
 With the preview running, open another terminal in this directory and run
@@ -67,7 +79,7 @@ npx playwright install chromium
 npm test
 ```
 
-The test uses a fresh browser profile, waits up to 20 seconds for a newer
+The test uses a fresh browser profile, waits up to 20 seconds (override with `AIS_TIMEOUT_MS` on quiet feeds) for a newer
 AIS signal, checks range responses and toggles each overlay. The local
 screenshot in `build/ais.png` includes vessel positions and is ignored by Git.
 
