@@ -167,7 +167,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
   if (hash.digest('hex') !== sha) throw new Error('Expected the December 15 Puget Sound archive');
   const bundle = await build({
-    entryPoints: [fileURLToPath(new URL('./overlay.js', import.meta.url))],
+    entryPoints: [fileURLToPath(new URL('./proxy.js', import.meta.url))],
     bundle: true, write: false, minify: true, format: 'iife',
   });
   const port = Number(process.env.PREVIEW_PORT || 18110);

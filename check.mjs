@@ -2,8 +2,11 @@
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
 
-const origin = `http://127.0.0.1:${Number(process.env.PREVIEW_PORT || 18110)}`;
-const chart = `${origin}/puget.pmtiles`;
+import {start} from './serve.mjs';
+
+const native = process.argv.includes('--native');
+const origin = `http://127.0.0.1:${Number(process.env.PREVIEW_PORT || (native ? 18112 : 18110))}`;
+const chart = origin + (native ? '/pmtiles/0.pmtiles' : '/puget.pmtiles');
 const head = await fetch(chart, {method: 'HEAD', headers: {Range: 'bytes=0-6'}});
 assert.equal(head.status, 200);
 const size = Number(head.headers.get('content-length'));
@@ -19,14 +22,16 @@ for (const range of ['bytes=-0', 'bytes=-', 'bytes=8-7', `bytes=${size}-`]) {
   assert.equal(invalid.status, 416);
   assert.equal(invalid.headers.get('content-range'), `bytes */${size}`);
 }
-for (const path of ['//example.invalid', '/%2Fexample.invalid', '/api/test?bad=%ZZ']) {
-  const rejected = await fetch(`${origin}${path}`, {redirect: 'manual'});
-  assert.equal(rejected.status, 400);
+if (!native) {
+  for (const path of ['//example.invalid', '/%2Fexample.invalid', '/api/test?bad=%ZZ']) {
+    const rejected = await fetch(`${origin}${path}`, {redirect: 'manual'});
+    assert.equal(rejected.status, 400);
+  }
+  const script = await fetch(`${origin}/script.js`, {headers: {'Accept-Encoding': 'identity'}});
+  assert.equal(script.status, 200);
+  assert.equal(script.headers.get('content-encoding'), null);
+  await script.body.cancel();
 }
-const script = await fetch(`${origin}/script.js`, {headers: {'Accept-Encoding': 'identity'}});
-assert.equal(script.status, 200);
-assert.equal(script.headers.get('content-encoding'), null);
-await script.body.cancel();
 
 const browser = await chromium.launch();
 try {
@@ -35,9 +40,9 @@ try {
   let ranges = 0;
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => {
-    if (response.url().endsWith('/puget.pmtiles') && response.status() === 206) ranges++;
+    if (response.url() === chart && response.status() === 206) ranges++;
   });
-  await page.goto(origin);
+  await page.goto(native ? origin + start : origin);
   await page.waitForFunction(() => Object.keys(window.AISCatcher?.shipsDB || {}).length > 0);
   await page.evaluate(() => window.AISCatcher.closeDialog());
   const last = await page.evaluate(() => Math.max(...Object.values(AISCatcher.shipsDB).map(s => s.raw.last_signal)));

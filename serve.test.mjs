@@ -353,7 +353,7 @@ function createOverlaySandbox(fetchImpl) {
 
 test('overlay.js clears bundled ol_uid and updates banner on PMTiles header failure', async () => {
   const built = await build({
-    entryPoints: [fileURLToPath(new URL('./overlay.js', import.meta.url))],
+    entryPoints: [fileURLToPath(new URL('./proxy.js', import.meta.url))],
     bundle: true, write: false, minify: true, format: 'iife',
   });
   const {sandbox, noticeNodes, addedBase, addedOverlays} = createOverlaySandbox(
@@ -376,7 +376,7 @@ test('overlay.js clears bundled ol_uid and updates banner on PMTiles header fail
 
 test('overlay.js configures tileGrid from PMTiles header and emits tileloaderror on tile failure', async () => {
   const built = await build({
-    entryPoints: [fileURLToPath(new URL('./overlay.js', import.meta.url))],
+    entryPoints: [fileURLToPath(new URL('./proxy.js', import.meta.url))],
     bundle: true, write: false, minify: true, format: 'iife',
   });
 
@@ -434,4 +434,23 @@ test('overlay.js configures tileGrid from PMTiles header and emits tileloaderror
 
   assert.equal(errorEvents, 1);
   assert.equal(noticeNodes[0].textContent, 'CharTiles · Chart tile failed to load · Not for navigation');
+});
+
+test('native plugin installs directly and reads from the mounted viewer', async () => {
+  const built = await build({
+    entryPoints: [fileURLToPath(new URL('./native.js', import.meta.url))],
+    bundle: true, write: false, minify: true, format: 'iife',
+  });
+  const requests = [];
+  const {sandbox, addedBase, addedOverlays} = createOverlaySandbox(async url => {
+    requests.push(String(url));
+    return new Response('fail', {status: 500});
+  });
+  sandbox.document.baseURI = 'http://localhost:8100/viewer/?tab=map';
+  vm.runInNewContext(built.outputFiles[0].text, sandbox);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sandbox.loadPlugins, undefined);
+  assert.deepEqual(addedBase.map(layer => layer.name), ['CharTiles']);
+  assert.equal(addedOverlays.length, 3);
+  assert.equal(requests[0], 'http://localhost:8100/viewer/pmtiles/0.pmtiles');
 });

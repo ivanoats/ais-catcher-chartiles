@@ -11,7 +11,40 @@ including Hood Canal.
 and some contours end abruptly. See the [Shilshole Bay screenshots and
 source investigation](https://github.com/ivanoats/chartiles/issues/25).
 
-## Try it locally
+## Native AIS-catcher viewer
+
+Use the experimental AIS-catcher build with the `PMTILES` viewer option.
+Stock v0.71 users can use the proxy instructions below. Download the archive
+as shown below, then build the plugin once with Node.js 24 or newer.
+
+```sh
+npm ci
+npm run build
+shasum -a 256 puget.pmtiles
+```
+
+Check that the digest matches the archive filename in the download URL.
+The native server checks the PMTiles signature but cannot identify the chart
+edition. This plugin labels the December 15 snapshot and uses its layer schema.
+
+Add these options to your normal AIS-catcher input command, replacing any
+existing viewer on the same port. Run from the plugin repository root or use
+absolute paths to both files.
+
+```sh
+-N 18112 BIND 127.0.0.1 PMTILES "$PWD/puget.pmtiles" PLUGIN "$PWD/build/chartiles.js"
+```
+
+[Open Shilshole Bay with CharTiles enabled](http://127.0.0.1:18112/?tab=map&lat=47.665&lon=-122.435&zoom=12.7&map_day=CharTiles&map_night=CharTiles&map_overlay=ENC+depths&map_overlay=ENC+marks).
+The plugin reads the first configured archive at `pmtiles/0.pmtiles`.
+AIS-catcher serves the plugin, the archive and the live map from one port.
+Node.js can stay off after the build. Anyone who can reach this viewer can
+download the archive.
+
+Run `npm run test:native` with the live viewer running and Playwright Chromium
+installed. Set `PREVIEW_PORT` if you chose another port.
+
+## Try it with the Node.js proxy
 
 Use Node.js 24 or newer. Start your AIS-catcher web viewer on
 <http://127.0.0.1:8100/> and check that it shows vessel traffic.

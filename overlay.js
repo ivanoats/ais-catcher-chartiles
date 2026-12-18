@@ -6,12 +6,10 @@ import {createXYZ, extentFromProjection} from 'ol/tilegrid.js';
 // Inspection symbols adapted from CharTiles web/portrayal.js.
 const symbols = {BOYLAT: '◇', BOYSAW: '◇', BOYSPP: '◇', BCNLAT: '△', LIGHTS: '✦', WRECKS: '×', UWTROC: '+', OBSTRN: '□'};
 
-const previous = window.loadPlugins;
-window.loadPlugins = function () {
-  previous?.();
+export function install(archiveUrl) {
   const {ol, AISCatcher: api} = window;
   const {Style, Stroke, Fill, Text} = ol.style;
-  const archive = new PMTiles(new URL('/puget.pmtiles', location.href).href);
+  const archive = new PMTiles(archiveUrl);
   const source = new VectorTileSource({
     format: new MVT(),
     state: 'loading',
@@ -98,7 +96,7 @@ window.loadPlugins = function () {
     source.setState('error');
     showLoadError();
   });
-};
+}
 
 function markColor(key) {
   if (key === 'LIGHTS') return '#782a9f';
