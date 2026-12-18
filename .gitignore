@@ -1,0 +1,4 @@
+node_modules/
+*.pmtiles
+build/
+.DS_Store

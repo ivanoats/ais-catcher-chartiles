@@ -1,0 +1,15 @@
+version = 1
+
+test_patterns = ["check.mjs"]
+exclude_patterns = ["build/**", "node_modules/**", "*.pmtiles"]
+
+[[analyzers]]
+name = "javascript"
+enabled = true
+
+  [analyzers.meta]
+  environment = ["nodejs", "browser"]
+
+[[analyzers]]
+name = "secrets"
+enabled = true
