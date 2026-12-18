@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "start": "node serve.mjs",
-    "test": "node check.mjs"
+    "test": "node check.mjs",
+    "test:unit": "node --test serve.test.mjs"
   },
   "dependencies": {
     "esbuild": "0.28.2",
     "ol": "10.9.0",
-    "ol-pmtiles": "2.0.2"
+    "pmtiles": "4.5.0"
   },
   "license": "MIT",
   "engines": {

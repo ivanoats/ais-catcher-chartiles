@@ -53,7 +53,7 @@ to the response for `custom/plugins.js`. It also answers HTTP byte-range
 requests for the local PMTiles file. The receiver needs no rebuild or
 configuration changes.
 
-[overlay.js](overlay.js) uses [ol-pmtiles](https://docs.protomaps.com/pmtiles/openlayers)
+[overlay.js](overlay.js) uses [pmtiles](https://docs.protomaps.com/pmtiles/)
 and the viewer's plugin API to register the coastline base map and three
 overlays below the live vessels. The chart works from disk. Other base
 maps and unrelated viewer features may require internet access.
@@ -66,9 +66,10 @@ as an administrative proxy.
 
 AIS-catcher v0.71 (cb8afe17) and this plugin both pin OpenLayers 10.9.0.
 The viewer exposes layers and styles on `window.ol`, but omits the vector tile
-source and MVT decoder that `ol-pmtiles` needs. The bundle therefore includes
-a second copy of those OpenLayers modules. Check the viewer's OpenLayers
-version before upgrading either side and retest chart rendering and controls.
+source and MVT decoder that the PMTiles loader needs. The bundle therefore
+includes a second copy of those OpenLayers modules. Check the viewer's
+OpenLayers version before upgrading either side and retest chart rendering and
+controls.
 
 ## Check the live viewer
 

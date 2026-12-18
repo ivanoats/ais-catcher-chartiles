@@ -1,4 +1,7 @@
-import {PMTilesVectorSource} from 'ol-pmtiles';
+import {PMTiles} from 'pmtiles';
+import VectorTileSource from 'ol/source/VectorTile.js';
+import MVT from 'ol/format/MVT.js';
+import {createXYZ, extentFromProjection} from 'ol/tilegrid.js';
 
 // Inspection symbols adapted from CharTiles web/portrayal.js.
 const symbols = {BOYLAT: '◇', BOYSAW: '◇', BOYSPP: '◇', BCNLAT: '△', LIGHTS: '✦', WRECKS: '×', UWTROC: '+', OBSTRN: '□'};
@@ -8,10 +11,31 @@ window.loadPlugins = function () {
   previous?.();
   const {ol, AISCatcher: api} = window;
   const {Style, Stroke, Fill, Text} = ol.style;
-  const source = new PMTilesVectorSource({
-    url: new URL('/puget.pmtiles', location.href).href, tileSize: 256,
-    wrapX: false, attributions: 'CharTiles · NOAA ENC · Not for navigation',
+  const archive = new PMTiles(new URL('/puget.pmtiles', location.href).href);
+  const source = new VectorTileSource({
+    format: new MVT(),
+    state: 'loading',
+    url: 'pmtiles://{z}/{x}/{y}',
+    tileSize: 256,
+    wrapX: false,
+    attributions: 'CharTiles · NOAA ENC · Not for navigation',
+    tileLoadFunction(tile, url) {
+      const match = url.match(/^pmtiles:\/\/(\d+)\/(\d+)\/(\d+)$/);
+      if (!match) return tile.onError();
+      const [, z, x, y] = match;
+      tile.setLoader((extent, _resolution, projection) => {
+        archive.getZxy(+z, +x, +y).then(result => {
+          tile.setFeatures(result ? tile.getFormat().readFeatures(result.data, {
+            extent, featureProjection: projection,
+          }) : []);
+        }).catch(() => {
+          tile.onError();
+        });
+      });
+    },
   });
+  // Clear the bundled ol_uid so host window.ol assigns a non-colliding UID.
+  delete source.ol_uid;
   const layer = (style, options = {}) => new ol.layer.VectorTile({
     source, style, visible: false, renderMode: 'vector', ...options,
   });
@@ -60,7 +84,20 @@ window.loadPlugins = function () {
   notice.textContent = 'CharTiles · NOAA ENC · 15 Dec 2026 · Experimental · Not for navigation';
   notice.style.cssText = 'position:absolute;top:9px;left:50%;transform:translateX(-50%);z-index:5;background:#102e3ee6;color:white;font:12px/1.4 system-ui;padding:4px 9px;border-radius:4px;pointer-events:none;width:max-content;max-width:70%;text-align:center';
   document.getElementById('map').append(notice);
-  source.on('tileloaderror', () => { notice.textContent = 'CharTiles · Chart tile failed to load · Not for navigation'; });
+  const showLoadError = () => { notice.textContent = 'CharTiles · Chart tile failed to load · Not for navigation'; };
+  source.on('tileloaderror', showLoadError);
+  archive.getHeader().then(header => {
+    source.tileGrid = createXYZ({
+      extent: extentFromProjection('EPSG:3857'),
+      minZoom: header.minZoom,
+      maxZoom: header.maxZoom,
+      tileSize: 256,
+    });
+    source.setState('ready');
+  }).catch(() => {
+    source.setState('error');
+    showLoadError();
+  });
 };
 
 function markColor(key) {
