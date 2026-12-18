@@ -1,6 +1,6 @@
 version = 1
 
-test_patterns = ["check.mjs"]
+test_patterns = ["check.mjs", "*.test.mjs"]
 exclude_patterns = ["build/**", "node_modules/**", "*.pmtiles"]
 
 [[analyzers]]
