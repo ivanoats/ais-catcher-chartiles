@@ -55,6 +55,14 @@ function chart(req, res) {
   });
 }
 
+function encodeQuery(query = '') {
+  try {
+    return query.replace(/[^&=,+]+/g, part => encodeURIComponent(decodeURIComponent(part)));
+  } catch {
+    return null;
+  }
+}
+
 function proxy(req, res) {
   // Build an origin-relative path from individual segments.
   const [path, query] = req.url.split(/\?(.*)/s);
@@ -63,13 +71,11 @@ function proxy(req, res) {
     res.writeHead(400).end();
     return;
   }
-  const route = path.split('/').map(encodeURIComponent).join('/');
+  const route = encodeURIComponent(path).replaceAll('%2F', '/');
   // AIS-catcher uses both key=value parameters and bare comma-separated
   // lists of vessel IDs. Keep these delimiters while encoding each value.
-  let search;
-  try {
-    search = query?.replace(/[^&=,+]+/g, part => encodeURIComponent(decodeURIComponent(part)));
-  } catch {
+  const search = encodeQuery(query);
+  if (search === null) {
     res.writeHead(400).end();
     return;
   }
