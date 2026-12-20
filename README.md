@@ -6,8 +6,7 @@ See live AIS traffic over Puget Sound with an experimental chart layer in
 120 NOAA Electronic Navigational Charts, from Olympia to Admiralty Inlet,
 including Hood Canal.
 
-**For inspection only. Not for navigation.** The charts are a December 15,
-2026 snapshot. Vessel positions update independently. Symbols are simplified
+**For inspection only. Not for navigation.** The charts are a snapshot dated 15 Dec 2026. Vessel positions update independently. Symbols are simplified
 and some contours end abruptly. See the [Shilshole Bay screenshots and
 source investigation](https://github.com/ivanoats/chartiles/issues/25).
 
@@ -47,7 +46,9 @@ printf '%s  %s\n' ed4b50f2d900854efd555422b22cae36b44fd86c17dee7c170c39a9a728f95
 On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`.
 If you have the exact archive already, copy it or create a symlink named
 `puget.pmtiles` and verify it instead. The filename must match the plugin's
-URL. Check the digest again if you replace the archive. Native ETags detect
+URL. Check the digest again if you replace the archive, and update the `SNAPSHOT`
+constant in `chartiles.pjs` and this README's snapshot date together.
+The unit tests check that the dates agree. Native ETags detect
 changes but do not verify the pinned snapshot's cryptographic hash.
 
 Stop the old preview and preserve your existing receiver, input device,
@@ -98,6 +99,28 @@ curl -fsS -H 'Range: bytes=0-6' http://127.0.0.1:8100/pmtiles/puget.pmtiles
 Expect 200 with total Content-Length, Accept-Ranges: bytes and ETag on the
 first command, and the text `PMTiles` from a 206 response to the second.
 
+If HEAD returns 404, the live test probes a seven-byte range GET to help
+identify the problem. On macOS, check the existing listener without stopping it:
+
+```sh
+lsof -nP -iTCP:8100 -sTCP:LISTEN
+curl -i -H 'Range: bytes=0-6' http://127.0.0.1:8100/pmtiles/puget.pmtiles
+```
+
+- A response of `No such archive` means the native route exists but the
+  configured archive is missing, unreadable or registered under another
+  filename. Check the running service configuration, archive basename and
+  file permissions.
+- Any other 404 may indicate an older build or wrong viewer port. An already
+  running service can occupy 8100 even if a new instance fails to start.
+  Upgrade/configure the existing service, or test a separate viewer on a
+  different port only if it does not compete for the same receiver input.
+  Set `AIS_VIEWER_PORT` to that viewer's actual port.
+- A successful 206 on the range GET with a failed HEAD is still a failing
+  preflight; the native HEAD contract must work.
+
+Do not start a second competing receiver or stop a service blindly.
+
 The host embeds OpenLayers 10.9.0 and ol-pmtiles 2.0.2. The standalone plugin
 uses `ol.source.PMTilesVector` and shares that one source across all four
 layers, using the original tile size, styling, labels, and attribution. The
@@ -114,7 +137,12 @@ removed at the required upstream revision.
 The plugin retains the inspection banner and tile failure notice. Because
 ol-pmtiles 2.0.2 can mark a tile loaded before marking it failed, the plugin
 also listens for the tile's own ERROR state (OpenLayers TileState.ERROR = 3),
-not only the host source's tileloaderror event. If the source remains loading
+not only the host source's tileloaderror event. The banner counts distinct
+tile objects that failed during this session, deduplicating repeated signals
+for the same tile. This is a historical count, not a claim that every tile
+is still unavailable. An unrelated success cannot establish recovery. Reload
+to retry and reset the count. The snapshot and inspection warning remain
+visible even when a warning is present. If the source remains loading
 for 15 seconds, a visible header warning replaces the inspection banner; if
 it later becomes ready, the inspection banner returns. This observer neither
 replaces the native loader nor changes the tile/source state.
@@ -136,8 +164,9 @@ npm test
 The unit tests execute the actual plugin in a mocked host environment without
 network, dependencies or an AIS receiver. They cover native registration,
 relative archive URL, shared source, exact original styles, thresholds,
-symbols, sounding visibility/caching, warnings and the known native error
-event sequence.
+symbols, sounding visibility/caching, warning counts, snapshot consistency,
+the known native error event sequence, and HTTP preflight diagnostics.
+GitHub Actions runs these dependency-free tests on Node.js 24.
 
 For integration verification against your local AIS-catcher with an active
 receiver and the pinned archive:

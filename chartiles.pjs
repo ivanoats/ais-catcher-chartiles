@@ -4,7 +4,8 @@
 (() => {
   const {ol, AISCatcher: api} = window;
   const notice = document.createElement('div');
-  const inspectionNotice = 'CharTiles · NOAA ENC · 15 Dec 2026 · Experimental · Not for navigation';
+  const SNAPSHOT = '15 Dec 2026';
+  const inspectionNotice = `CharTiles · NOAA ENC · ${SNAPSHOT} · Experimental · Not for navigation`;
   notice.textContent = inspectionNotice;
   notice.style.cssText = 'position:absolute;top:9px;left:50%;transform:translateX(-50%);z-index:5;background:#102e3ee6;color:white;font:12px/1.4 system-ui;padding:4px 9px;border-radius:4px;pointer-events:none;width:max-content;max-width:70%;text-align:center';
   document.getElementById('map').append(notice);
@@ -23,10 +24,26 @@
     attributions: 'CharTiles · NOAA ENC · Not for navigation',
   });
 
-  const showLoadError = () => {
-    notice.textContent = 'CharTiles · Chart tile failed to load · Not for navigation';
+  // A successful unrelated tile does not prove a previously failed tile recovered.
+  // Report historical, distinct tile failures rather than implying the entire chart is down.
+  const failedTiles = new WeakSet();
+  let failedTileCount = 0;
+  let headerStalled = false;
+  const updateNotice = () => {
+    let warning = '';
+    if (source.getState() === 'error') warning = 'Chart source failed to load';
+    else if (headerStalled && source.getState() === 'loading') warning = 'Chart header did not load';
+    else if (failedTileCount === 1) warning = '1 chart tile failed to load this session';
+    else if (failedTileCount > 1) warning = `${failedTileCount} chart tiles failed to load this session`;
+    notice.textContent = warning ? `${inspectionNotice} · ${warning}` : inspectionNotice;
   };
-  source.on('tileloaderror', showLoadError);
+  const recordFailure = tile => {
+    if (!tile || failedTiles.has(tile)) return;
+    failedTiles.add(tile);
+    failedTileCount++;
+    updateNotice();
+  };
+  source.on('tileloaderror', ({tile}) => recordFailure(tile));
   // ol-pmtiles 2.0.2 can signal LOADED before ERROR, suppressing tileloaderror.
   // Observe the actual tile state without replacing the native loader.
   const observedTiles = new WeakSet();
@@ -35,26 +52,26 @@
     if (observedTiles.has(tile)) return;
     observedTiles.add(tile);
     tile.addEventListener('change', () => {
-      if (tile.getState() === TILE_ERROR) showLoadError();
+      if (tile.getState() === TILE_ERROR) recordFailure(tile);
     });
   });
 
   // Native ol-pmtiles 2.0.2 does not catch a rejected archive header promise.
   // Surface a stalled header without changing source state or catching unrelated
   // page rejections. If it eventually becomes ready, restore the inspection banner.
-  const headerWarning = 'CharTiles · Chart header did not load · Not for navigation';
   const headerTimer = setTimeout(() => {
-    if (source.getState() === 'loading') notice.textContent = headerWarning;
+    if (source.getState() === 'loading') {
+      headerStalled = true;
+      updateNotice();
+    }
   }, 15000);
   const checkSource = () => {
     const state = source.getState();
-    if (state === 'ready') {
+    if (state === 'ready' || state === 'error') {
       clearTimeout(headerTimer);
-      if (notice.textContent === headerWarning) notice.textContent = inspectionNotice;
-    } else if (state === 'error') {
-      clearTimeout(headerTimer);
-      showLoadError();
+      headerStalled = false;
     }
+    updateNotice();
   };
   source.on('change', checkSource);
   checkSource();

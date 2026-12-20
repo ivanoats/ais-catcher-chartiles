@@ -5,9 +5,11 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
 const plugin = readFileSync(new URL('./chartiles.pjs', import.meta.url), 'utf8');
-const inspection = 'CharTiles · NOAA ENC · 15 Dec 2026 · Experimental · Not for navigation';
-const tileError = 'CharTiles · Chart tile failed to load · Not for navigation';
-const headerError = 'CharTiles · Chart header did not load · Not for navigation';
+const snapshot = /^  const SNAPSHOT = '([^']+)';$/m.exec(plugin)?.[1];
+const inspection = `CharTiles · NOAA ENC · ${snapshot} · Experimental · Not for navigation`;
+const tileError = `${inspection} · 1 chart tile failed to load this session`;
+const headerError = `${inspection} · Chart header did not load`;
+const sourceError = `${inspection} · Chart source failed to load`;
 
 class Options {
   constructor(options) { this.options = options; }
@@ -94,6 +96,9 @@ const fillColor = style => style?.options.fill.options.color;
 const stroke = style => style.options.stroke.options;
 const textStyle = style => style.options.text.options;
 const plain = value => JSON.parse(JSON.stringify(value));
+// Node's strict equality assertion requires an expected argument. Keep exact
+// undefined semantics rather than relying on a falsy value or omitting it.
+const assertUndefined = actual => assert.ok(actual === undefined, 'Expected undefined');
 
 test('plugin metadata, native source and relative archive URL', () => {
   const metadata = JSON.parse(plugin.split('\n')[0].slice(3));
@@ -131,7 +136,7 @@ test('base background, coastline and land colors are unchanged', () => {
   const coast = style(feature('COALNE'));
   assert.deepEqual(plain(stroke(coast)), {color: '#706e58', width: 1.3});
   assert.equal(coast.options.zIndex, 1);
-  assert.equal(style(feature('DEPARE')), undefined);
+  assertUndefined(style(feature('DEPARE')));
 });
 
 test('depth area cutoffs, missing data, and contour styling', () => {
@@ -147,11 +152,11 @@ test('depth area cutoffs, missing data, and contour styling', () => {
   ]) {
     assert.equal(fillColor(style(feature('DEPARE', {DRVAL1: depth}))), expected, String(depth));
   }
-  assert.equal(style(feature('DEPARE', {DRVAL1: 9.1, DRVAL2: 182.8})), undefined);
+  assertUndefined(style(feature('DEPARE', {DRVAL1: 9.1, DRVAL2: 182.8})));
   const contour = style(feature('DEPCNT'));
   assert.deepEqual(plain(stroke(contour)), {color: '#204559', width: 1.6});
   assert.equal(contour.options.zIndex, 1);
-  assert.equal(style(feature('SOUNDG', {depth_m: 2})), undefined);
+  assertUndefined(style(feature('SOUNDG', {depth_m: 2})));
 });
 
 test('all eight marks use original symbol, color, font and white halo', () => {
@@ -162,31 +167,31 @@ test('all eight marks use original symbol, color, font and white halo', () => {
     ['LIGHTS', '✦', '#782a9f'], ['WRECKS', '×', '#ab1746'],
     ['UWTROC', '+', '#ab1746'], ['OBSTRN', '□', '#ab1746'],
   ]) {
-    const t = textStyle(style(feature(layer)));
-    assert.equal(t.text, glyph);
-    assert.equal(t.font, 'bold 19px sans-serif');
-    assert.equal(t.fill.options.color, color);
-    assert.deepEqual(plain(t.stroke.options), {color: '#fff', width: 3});
+    const labelOptions = textStyle(style(feature(layer)));
+    assert.equal(labelOptions.text, glyph);
+    assert.equal(labelOptions.font, 'bold 19px sans-serif');
+    assert.equal(labelOptions.fill.options.color, color);
+    assert.deepEqual(plain(labelOptions.stroke.options), {color: '#fff', width: 3});
   }
-  assert.equal(style(feature('OTHER')), undefined);
+  assertUndefined(style(feature('OTHER')));
 });
 
 test('soundings retain meter labels, cutoff, finite values and cache', () => {
   const style = load().layers.get('ENC soundings (m)').style;
   const sounding = feature('SOUNDG', {depth_m: 3.7});
-  assert.equal(style(sounding, 10.001), undefined);
+  assertUndefined(style(sounding, 10.001));
   const rendered = style(sounding, 10);
   assert.equal(style(sounding, 1), rendered);
-  const t = textStyle(rendered);
-  assert.equal(t.text, '3.7');
-  assert.equal(t.font, '12px sans-serif');
-  assert.equal(t.fill.options.color, '#16455c');
-  assert.deepEqual(plain(t.stroke.options), {color: '#fff', width: 3});
+  const labelOptions = textStyle(rendered);
+  assert.equal(labelOptions.text, '3.7');
+  assert.equal(labelOptions.font, '12px sans-serif');
+  assert.equal(labelOptions.fill.options.color, '#16455c');
+  assert.deepEqual(plain(labelOptions.stroke.options), {color: '#fff', width: 3});
   assert.equal(textStyle(style(feature('SOUNDG', {depth_m: 0}), 10)).text, '0');
   for (const depth of [undefined, null, '3.7', NaN, Infinity]) {
-    assert.equal(style(feature('SOUNDG', {depth_m: depth}), 1), undefined);
+    assertUndefined(style(feature('SOUNDG', {depth_m: depth}), 1));
   }
-  assert.equal(style(feature('DEPARE', {depth_m: 3.7}), 1), undefined);
+  assertUndefined(style(feature('DEPARE', {depth_m: 3.7}), 1));
 });
 
 test('old API and API 5 without native PMTiles fail with a visible warning', () => {
@@ -201,7 +206,7 @@ test('old API and API 5 without native PMTiles fail with a visible warning', () 
 test('native source tileloaderror retains the inspection warning', () => {
   const {source, notice} = load();
   source.setState('ready');
-  source.emit('tileloaderror');
+  source.emit('tileloaderror', {tile: new NativeTile()});
   assert.equal(notice.textContent, tileError);
 });
 
@@ -231,7 +236,7 @@ test('missing tile is not a failure (LOADED then EMPTY)', () => {
 test('source error, header stall and delayed readiness are visible', () => {
   const failed = load();
   failed.source.setState('error');
-  assert.equal(failed.notice.textContent, tileError);
+  assert.equal(failed.notice.textContent, sourceError);
   assert.equal(failed.timers.size, 0);
   const delayed = load();
   delayed.expire();
@@ -244,4 +249,31 @@ test('source error, header stall and delayed readiness are visible', () => {
   assert.equal(ready.timers.size, 0);
   ready.expire();
   assert.equal(ready.notice.textContent, inspection);
+});
+
+
+test('snapshot date in README matches the standalone plugin', () => {
+  assert.match(snapshot, /^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
+  const readme = readFileSync(new URL('./README.md', import.meta.url), 'utf8');
+  assert.ok(readme.includes(`snapshot dated ${snapshot}`));
+});
+
+test('tile failure count is historical, deduplicated and does not imply complete outage', () => {
+  const {source, notice} = load();
+  const firstTile = new NativeTile();
+  const secondTile = new NativeTile();
+  const healthyTile = new NativeTile();
+  source.setState('ready');
+  source.emit('tileloadstart', {tile: firstTile});
+  firstTile.setState(3);
+  source.emit('tileloaderror', {tile: firstTile}); // duplicate host event
+  assert.equal(notice.textContent, tileError);
+  source.emit('tileloadstart', {tile: healthyTile});
+  healthyTile.setState(2);
+  assert.equal(notice.textContent, tileError); // an unrelated success cannot prove recovery
+  source.emit('tileloadstart', {tile: secondTile});
+  secondTile.setState(3);
+  assert.equal(notice.textContent, `${inspection} · 2 chart tiles failed to load this session`);
+  firstTile.setState(2);
+  assert.equal(notice.textContent, `${inspection} · 2 chart tiles failed to load this session`);
 });

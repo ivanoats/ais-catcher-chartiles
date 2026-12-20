@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test chartiles.test.mjs",
-    "test:unit": "node --test chartiles.test.mjs",
+    "test": "node --test *.test.mjs",
+    "test:unit": "node --test *.test.mjs",
     "test:live": "node check.mjs"
   },
   "license": "MIT",
