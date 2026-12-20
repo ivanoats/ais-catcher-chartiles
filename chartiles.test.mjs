@@ -5,7 +5,7 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
 const plugin = readFileSync(new URL('./chartiles.pjs', import.meta.url), 'utf8');
-const snapshot = /^  const SNAPSHOT = '([^']+)';$/m.exec(plugin)?.[1];
+const snapshot = /^\s*const SNAPSHOT = '([^']+)';$/m.exec(plugin)?.[1];
 const inspection = `CharTiles · NOAA ENC · ${snapshot} · Experimental · Not for navigation`;
 const tileError = `${inspection} · 1 chart tile failed to load this session`;
 const headerError = `${inspection} · Chart header did not load`;
