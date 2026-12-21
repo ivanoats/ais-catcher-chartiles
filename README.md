@@ -121,7 +121,14 @@ viewer's port before opening the map.
 Open the [Shilshole Bay view](http://127.0.0.1:8100/?tab=map&lat=47.665&lon=-122.435&zoom=12.7&map_day=CharTiles&map_night=CharTiles&map_overlay=ENC+depths&map_overlay=ENC+marks)
 on the native viewer port, not the former 18110 proxy port. Dismiss the
 first-visit About dialog. Choose **Map layers and styling** to change opacity
-or switch overlays. Both day and night can use the CharTiles base map.
+or switch overlays. Choose **CharTiles** for pale water or **CharTiles Dark**
+for deep blue water and lighter contours, marks and soundings. Either map
+can be used for day or night. Both draw land and coastline from the same
+local archive. Switching maps preserves your overlay selections.
+
+OpenFreeMap Dark (with or without labels) and AIS-catcher Dark use the
+same ENC colors as CharTiles Dark. Satellite uses light sounding numbers
+with a dark outline and keeps the daytime depth bands and marks.
 
 - **ENC depths** draws contours above the fills. Only depth areas with a lower
   bound below 9.1 m get a tint. Untinted water is not a depth guarantee.
@@ -172,8 +179,8 @@ curl -i -H 'Range: bytes=0-6' http://127.0.0.1:8100/pmtiles/puget.pmtiles
 Do not start a second competing receiver or stop a service blindly.
 
 The host embeds OpenLayers 10.9.0 and ol-pmtiles 2.0.2. The standalone plugin
-uses `ol.source.PMTilesVector` and shares that one source across all four
-layers, using the original tile size, styling, labels, and attribution. The
+uses `ol.source.PMTilesVector` and shares that one source across all five
+layers, using the original tile size, labels, and attribution. The
 chart works from disk; other built-in maps and viewer features may require
 Internet access.
 
