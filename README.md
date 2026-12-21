@@ -68,6 +68,36 @@ This example is intended for a local viewer. Retain appropriate interface
 binding and access controls on AIS-catcher itself; do not expose a previously
 loopback-only preview or receiver to untrusted networks.
 
+### macOS LaunchAgent with station.json
+
+If a LaunchAgent already starts AIS-catcher, check the plist's
+`ProgramArguments` and any startup script it calls. Find the file passed
+to `-C` (for example, `-C /path/to/station.json`). Confirm the executable
+the agent uses meets the [requirements](#requirements). It may differ
+from the one on your shell's `PATH`.
+
+Back up the plist, startup script and configuration privately. In
+`station.json`, find the existing viewer entry in the `server` array.
+Add only `pmtiles` and `plugin` to that entry. This example shows just
+the viewer object for port 8100.
+
+```json
+{
+  "port": "8100",
+  "pmtiles": "/path/to/chartiles/puget.pmtiles",
+  "plugin": "/path/to/chartiles/chartiles.pjs"
+}
+```
+
+Use absolute paths readable by the agent. Keep the existing port, bind
+address, other server entries and all receiver, feed and logging settings.
+If the agent already loads this file with a compatible build, the plist
+can stay unchanged. Restart the existing agent when a brief interruption
+is acceptable. [Check the archive response](#how-it-works) on the viewer's
+port before opening the map.
+
+### View the chart
+
 Open the [Shilshole Bay view](http://127.0.0.1:8100/?tab=map&lat=47.665&lon=-122.435&zoom=12.7&map_day=CharTiles&map_night=CharTiles&map_overlay=ENC+depths&map_overlay=ENC+marks)
 on the native viewer port, not the former 18110 proxy port. Dismiss the
 first-visit About dialog. Choose **Map layers and styling** to change opacity
