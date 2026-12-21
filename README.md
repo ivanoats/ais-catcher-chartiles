@@ -89,12 +89,32 @@ the viewer object for port 8100.
 }
 ```
 
-Use absolute paths readable by the agent. Keep the existing port, bind
-address, other server entries and all receiver, feed and logging settings.
-If the agent already loads this file with a compatible build, the plist
-can stay unchanged. Restart the existing agent when a brief interruption
-is acceptable. [Check the archive response](#how-it-works) on the viewer's
-port before opening the map.
+AIS-catcher serves each archive by filename. Name the file or symlink
+`puget.pmtiles` so the plugin can fetch `pmtiles/puget.pmtiles`. Pointing
+directly at a hash-named file leaves that URL returning 404.
+
+Keep both files somewhere the agent can read, such as alongside
+`station.json`. [macOS privacy controls](https://support.apple.com/guide/security/controlling-app-access-to-files-secddd1d86a6/web)
+can restrict access to Downloads, Desktop, Documents and iCloud Drive.
+Use full absolute paths in the JSON.
+
+Keep the existing port, bind address, other server entries and all receiver,
+feed and logging settings. If the agent already loads this file with a
+compatible build, the plist can stay unchanged.
+
+To restart a loaded user agent, replace `com.example.ais-catcher` with
+the plist's `Label` and run this when a brief pause in reception and
+feeding is acceptable.
+
+```sh
+launchctl kickstart -k "gui/$(id -u)/com.example.ais-catcher"
+```
+
+Check the startup log for `Server: PMTiles archive … at pmtiles/puget.pmtiles`.
+The plist's `StandardOutPath` or `StandardErrorPath`, if set, or the startup
+script can tell you where to look. The viewer can start even if it skips
+an unreadable archive. [Check the archive response](#how-it-works) on the
+viewer's port before opening the map.
 
 ### View the chart
 
