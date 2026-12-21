@@ -126,6 +126,10 @@ for deep blue water and lighter contours, marks and soundings. Either map
 can be used for day or night. Both draw land and coastline from the same
 local archive. Switching maps preserves your overlay selections.
 
+OpenFreeMap Dark (with or without labels) and AIS-catcher Dark use the
+same ENC colors as CharTiles Dark. Satellite uses light sounding numbers
+with a dark outline and keeps the daytime depth bands and marks.
+
 - **ENC depths** draws contours above the fills. Only depth areas with a lower
   bound below 9.1 m get a tint. Untinted water is not a depth guarantee.
 - **ENC marks** uses diamonds for buoys, triangles for beacons, stars for

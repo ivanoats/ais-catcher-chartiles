@@ -108,19 +108,20 @@
     ink: '#16455c', halo: whiteHalo,
   };
   const night = {...day, halo: new Stroke({color: 'rgba(255,255,255,0.25)', width: 3})};
-  const darkMap = {...day, ink: '#f0faff', halo: darkHalo};
+  const satellite = {...day, ink: '#f0faff', halo: darkHalo};
   const chartDark = {
     bands: ['#34675d', '#22677b', '#194b65', '#12344f'].map(fill),
     contour: line('#5794ad', 1.3),
     marks: makeMarks({light: '#ebafff', hazard: '#ff8894', aid: '#8cf2dc'}, darkHalo),
     ink: '#d0e6f2', halo: new Stroke({color: '#091827', width: 2.5}),
   };
-  const darkMaps = new Set(['OpenFreeMap Dark', 'OpenFreeMap Dark (no labels)', 'AIS-catcher Dark']);
+  // Built-in names follow AIS-catcher's frontend/src/basemaps.js.
+  const darkMaps = new Set(['CharTiles Dark', 'OpenFreeMap Dark', 'OpenFreeMap Dark (no labels)', 'AIS-catcher Dark']);
   function activePalette() {
     const {dark_mode, map_day, map_night} = api.settings;
     const name = dark_mode ? map_night : map_day;
-    if (name === 'CharTiles Dark') return chartDark;
-    if (darkMaps.has(name)) return darkMap;
+    if (darkMaps.has(name)) return chartDark;
+    if (name === 'Satellite') return satellite;
     return dark_mode ? night : day;
   }
   let palette = activePalette();
@@ -157,6 +158,8 @@
     soundings.clear();
     soundingLayer.changed();
   }
+  // AIS-catcher restores saved settings and URL overrides synchronously after loadPlugins().
+  queueMicrotask(refreshPalette);
   document.addEventListener('change', refreshPalette);
   new MutationObserver(refreshPalette).observe(document.documentElement, {
     attributes: true, attributeFilter: ['class'],
