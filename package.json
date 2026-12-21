@@ -3,13 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node serve.mjs",
-    "test": "node check.mjs"
-  },
-  "dependencies": {
-    "esbuild": "0.28.2",
-    "ol": "10.9.0",
-    "ol-pmtiles": "2.0.2"
+    "test": "node --test *.test.mjs",
+    "test:unit": "node --test *.test.mjs",
+    "test:live": "node check.mjs"
   },
   "license": "MIT",
   "engines": {

@@ -1,0 +1,125 @@
+// {"version":5,"author":"Ivan Storck","description":"CharTiles Puget Sound ENC inspection layers (not for navigation)"}
+
+// Loaded by AIS-catcher itself. No imports, bundle, proxy or global hook.
+(() => {
+  const {ol, AISCatcher: api} = window;
+  const notice = document.createElement('div');
+  const SNAPSHOT = '15 Dec 2026';
+  const inspectionNotice = `CharTiles · NOAA ENC · ${SNAPSHOT} · Experimental · Not for navigation`;
+  notice.textContent = inspectionNotice;
+  notice.style.cssText = 'position:absolute;top:9px;left:50%;transform:translateX(-50%);z-index:5;background:#102e3ee6;color:white;font:12px/1.4 system-ui;padding:4px 9px;border-radius:4px;pointer-events:none;width:max-content;max-width:70%;text-align:center';
+  document.getElementById('map').append(notice);
+  if (!(api?.PLUGIN_API_VERSION >= 5) || typeof ol?.source?.PMTilesVector !== 'function') {
+    notice.textContent = 'CharTiles · Native PMTiles support required · Not for navigation';
+    return;
+  }
+
+  const {Style, Stroke, Fill, Text} = ol.style;
+  // Inspection symbols adapted from CharTiles web/portrayal.js.
+  const symbols = {BOYLAT: '◇', BOYSAW: '◇', BOYSPP: '◇', BCNLAT: '△', LIGHTS: '✦', WRECKS: '×', UWTROC: '+', OBSTRN: '□'};
+  const source = new ol.source.PMTilesVector({
+    url: new URL('pmtiles/puget.pmtiles', location.href).href,
+    tileSize: 256,
+    wrapX: false,
+    attributions: 'CharTiles · NOAA ENC · Not for navigation',
+  });
+
+  // A successful unrelated tile does not prove a previously failed tile recovered.
+  // Report historical, distinct tile failures rather than implying the entire chart is down.
+  const failedTiles = new WeakSet();
+  let failedTileCount = 0;
+  let headerStalled = false;
+  const updateNotice = () => {
+    let warning = '';
+    if (source.getState() === 'error') warning = 'Chart source failed to load';
+    else if (headerStalled && source.getState() === 'loading') warning = 'Chart header did not load';
+    else if (failedTileCount === 1) warning = '1 chart tile failed to load this session';
+    else if (failedTileCount > 1) warning = `${failedTileCount} chart tiles failed to load this session`;
+    notice.textContent = warning ? `${inspectionNotice} · ${warning}` : inspectionNotice;
+  };
+  const recordFailure = tile => {
+    if (!tile || failedTiles.has(tile)) return;
+    failedTiles.add(tile);
+    failedTileCount++;
+    updateNotice();
+  };
+  source.on('tileloaderror', ({tile}) => recordFailure(tile));
+  // ol-pmtiles 2.0.2 can signal LOADED before ERROR, suppressing tileloaderror.
+  // Observe the actual tile state without replacing the native loader.
+  const observedTiles = new WeakSet();
+  const TILE_ERROR = 3; // OpenLayers 10.9 TileState.ERROR (not exported by host).
+  source.on('tileloadstart', ({tile}) => {
+    if (observedTiles.has(tile)) return;
+    observedTiles.add(tile);
+    tile.addEventListener('change', () => {
+      if (tile.getState() === TILE_ERROR) recordFailure(tile);
+    });
+  });
+
+  // Native ol-pmtiles 2.0.2 does not catch a rejected archive header promise.
+  // Surface a stalled header without changing source state or catching unrelated
+  // page rejections. If it eventually becomes ready, restore the inspection banner.
+  const headerTimer = setTimeout(() => {
+    if (source.getState() === 'loading') {
+      headerStalled = true;
+      updateNotice();
+    }
+  }, 15000);
+  const checkSource = () => {
+    const state = source.getState();
+    if (state === 'ready' || state === 'error') {
+      clearTimeout(headerTimer);
+      headerStalled = false;
+    }
+    updateNotice();
+  };
+  source.on('change', checkSource);
+  checkSource();
+
+  const layer = (style, options = {}) => new ol.layer.VectorTile({
+    source, style, visible: false, renderMode: 'vector', ...options,
+  });
+  const fill = color => new Style({fill: new Fill({color})});
+  const line = (color, width) => new Style({zIndex: 1, stroke: new Stroke({color, width})});
+  const land = fill('#eee9d9');
+  const coast = line('#706e58', 1.3);
+  // Use the local 9.1 m contour as the tint cutoff. A broad range like
+  // Shilshole's 9.1–182.8 m polygon must not look uniformly shallow.
+  const bands = ['#80bfaf', '#47b6d5', '#85cfe6', '#b3dfef'].map(fill);
+  const contour = line('#204559', 1.6);
+  const label = (text, color, font) => new Style({text: new Text({
+    text, font, fill: new Fill({color}), stroke: new Stroke({color: '#fff', width: 3}),
+  })});
+  const marks = new Map(Object.entries(symbols).map(([key, text]) => [
+    key, label(text, markColor(key), 'bold 19px sans-serif'),
+  ]));
+  const base = layer(f => {
+    if (f.get('layer') === 'LNDARE') return land;
+    if (f.get('layer') === 'COALNE') return coast;
+    return undefined;
+  }, {background: '#edf3f4'});
+  api.addTileLayer('CharTiles', base);
+  api.addOverlayLayer('ENC depths', layer(f => {
+    if (f.get('layer') === 'DEPCNT') return contour;
+    if (f.get('layer') !== 'DEPARE') return undefined;
+    const lower = f.get('DRVAL1');
+    // Negative lower bounds select the green intertidal band.
+    if (Number.isFinite(lower) && lower < 9.1) return bands[[0, 3.6, 5.4].filter(t => lower >= t).length];
+    return undefined;
+  }));
+  api.addOverlayLayer('ENC marks', layer(f => marks.get(f.get('layer')), {declutter: true}));
+  const soundings = new Map();
+  api.addOverlayLayer('ENC soundings (m)', layer((f, resolution) => {
+    if (resolution > 10 || f.get('layer') !== 'SOUNDG') return undefined;
+    const depth = f.get('depth_m');
+    if (!Number.isFinite(depth)) return undefined;
+    if (!soundings.has(depth)) soundings.set(depth, label(String(depth), '#16455c', '12px sans-serif'));
+    return soundings.get(depth);
+  }, {declutter: true}));
+
+  function markColor(key) {
+    if (key === 'LIGHTS') return '#782a9f';
+    if (['WRECKS', 'UWTROC', 'OBSTRN'].includes(key)) return '#ab1746';
+    return '#134942';
+  }
+})();
