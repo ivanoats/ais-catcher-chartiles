@@ -68,6 +68,56 @@ This example is intended for a local viewer. Retain appropriate interface
 binding and access controls on AIS-catcher itself; do not expose a previously
 loopback-only preview or receiver to untrusted networks.
 
+### macOS LaunchAgent with station.json
+
+If a LaunchAgent already starts AIS-catcher, check the plist's
+`ProgramArguments` and any startup script it calls. Find the file passed
+to `-C` (for example, `-C /path/to/station.json`). Confirm the executable
+the agent uses meets the [requirements](#requirements). It may differ
+from the one on your shell's `PATH`.
+
+Back up the plist, startup script and configuration privately. In
+`station.json`, find the existing viewer entry in the `server` array.
+Add only `pmtiles` and `plugin` to that entry. This example shows just
+the viewer object for port 8100.
+
+```json
+{
+  "port": "8100",
+  "pmtiles": "/path/to/chartiles/puget.pmtiles",
+  "plugin": "/path/to/chartiles/chartiles.pjs"
+}
+```
+
+AIS-catcher serves each archive by filename. Name the file or symlink
+`puget.pmtiles` so the plugin can fetch `pmtiles/puget.pmtiles`. Pointing
+directly at a hash-named file leaves that URL returning 404.
+
+Keep both files somewhere the agent can read, such as alongside
+`station.json`. [macOS privacy controls](https://support.apple.com/guide/security/controlling-app-access-to-files-secddd1d86a6/web)
+can restrict access to Downloads, Desktop, Documents and iCloud Drive.
+Use full absolute paths in the JSON.
+
+Keep the existing port, bind address, other server entries and all receiver,
+feed and logging settings. If the agent already loads this file with a
+compatible build, the plist can stay unchanged.
+
+To restart a loaded user agent, replace `com.example.ais-catcher` with
+the plist's `Label` and run this when a brief pause in reception and
+feeding is acceptable.
+
+```sh
+launchctl kickstart -k "gui/$(id -u)/com.example.ais-catcher"
+```
+
+Check the startup log for `Server: PMTiles archive … at pmtiles/puget.pmtiles`.
+The plist's `StandardOutPath` or `StandardErrorPath`, if set, or the startup
+script can tell you where to look. The viewer can start even if it skips
+an unreadable archive. [Check the archive response](#how-it-works) on the
+viewer's port before opening the map.
+
+### View the chart
+
 Open the [Shilshole Bay view](http://127.0.0.1:8100/?tab=map&lat=47.665&lon=-122.435&zoom=12.7&map_day=CharTiles&map_night=CharTiles&map_overlay=ENC+depths&map_overlay=ENC+marks)
 on the native viewer port, not the former 18110 proxy port. Dismiss the
 first-visit About dialog. Choose **Map layers and styling** to change opacity
