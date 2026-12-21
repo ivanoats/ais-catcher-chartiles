@@ -81,45 +81,90 @@
   });
   const fill = color => new Style({fill: new Fill({color})});
   const line = (color, width) => new Style({zIndex: 1, stroke: new Stroke({color, width})});
-  const land = fill('#eee9d9');
-  const coast = line('#706e58', 1.3);
-  // Use the local 9.1 m contour as the tint cutoff. A broad range like
-  // Shilshole's 9.1–182.8 m polygon must not look uniformly shallow.
-  const bands = ['#80bfaf', '#47b6d5', '#85cfe6', '#b3dfef'].map(fill);
-  const contour = line('#204559', 1.6);
-  const label = (text, color, font) => new Style({text: new Text({
-    text, font, fill: new Fill({color}), stroke: new Stroke({color: '#fff', width: 3}),
+  function addBase(name, background, landColor, coastColor) {
+    const land = fill(landColor);
+    const coast = line(coastColor, 1.3);
+    api.addTileLayer(name, layer(f => {
+      if (f.get('layer') === 'LNDARE') return land;
+      if (f.get('layer') === 'COALNE') return coast;
+      return undefined;
+    }, {background}));
+  }
+  addBase('CharTiles', '#edf3f4', '#eee9d9', '#706e58');
+  addBase('CharTiles Dark', '#091827', '#35383f', '#c1aa81');
+
+  const whiteHalo = new Stroke({color: '#fff', width: 3});
+  const darkHalo = new Stroke({color: '#102733', width: 3});
+  const label = (text, color, font, stroke) => new Style({text: new Text({
+    text, font, fill: new Fill({color}), stroke,
   })});
-  const marks = new Map(Object.entries(symbols).map(([key, text]) => [
-    key, label(text, markColor(key), 'bold 19px sans-serif'),
+  const makeMarks = (colors, halo) => new Map(Object.entries(symbols).map(([key, text]) => [
+    key, label(text, colors[markType(key)], 'bold 19px sans-serif', halo),
   ]));
-  const base = layer(f => {
-    if (f.get('layer') === 'LNDARE') return land;
-    if (f.get('layer') === 'COALNE') return coast;
-    return undefined;
-  }, {background: '#edf3f4'});
-  api.addTileLayer('CharTiles', base);
-  api.addOverlayLayer('ENC depths', layer(f => {
-    if (f.get('layer') === 'DEPCNT') return contour;
+  const day = {
+    bands: ['#80bfaf', '#47b6d5', '#85cfe6', '#b3dfef'].map(fill),
+    contour: line('#204559', 1.6),
+    marks: makeMarks({light: '#782a9f', hazard: '#ab1746', aid: '#134942'}, whiteHalo),
+    ink: '#16455c', halo: whiteHalo,
+  };
+  const night = {...day, halo: new Stroke({color: 'rgba(255,255,255,0.25)', width: 3})};
+  const darkMap = {...day, ink: '#f0faff', halo: darkHalo};
+  const chartDark = {
+    bands: ['#34675d', '#22677b', '#194b65', '#12344f'].map(fill),
+    contour: line('#5794ad', 1.3),
+    marks: makeMarks({light: '#ebafff', hazard: '#ff8894', aid: '#8cf2dc'}, darkHalo),
+    ink: '#d0e6f2', halo: new Stroke({color: '#091827', width: 2.5}),
+  };
+  const darkMaps = new Set(['OpenFreeMap Dark', 'OpenFreeMap Dark (no labels)', 'AIS-catcher Dark']);
+  function activePalette() {
+    const {dark_mode, map_day, map_night} = api.settings;
+    const name = dark_mode ? map_night : map_day;
+    if (name === 'CharTiles Dark') return chartDark;
+    if (darkMaps.has(name)) return darkMap;
+    return dark_mode ? night : day;
+  }
+  let palette = activePalette();
+  const depths = layer(f => {
+    if (f.get('layer') === 'DEPCNT') return palette.contour;
     if (f.get('layer') !== 'DEPARE') return undefined;
     const lower = f.get('DRVAL1');
-    // Negative lower bounds select the green intertidal band.
-    if (Number.isFinite(lower) && lower < 9.1) return bands[[0, 3.6, 5.4].filter(t => lower >= t).length];
-    return undefined;
-  }));
-  api.addOverlayLayer('ENC marks', layer(f => marks.get(f.get('layer')), {declutter: true}));
+    if (!Number.isFinite(lower) || lower >= 9.1) return undefined;
+    return palette.bands[[0, 3.6, 5.4].filter(t => lower >= t).length];
+  });
+  const marks = layer(f => palette.marks.get(f.get('layer')), {declutter: true});
+  api.addOverlayLayer('ENC depths', depths);
+  api.addOverlayLayer('ENC marks', marks);
   const soundings = new Map();
-  api.addOverlayLayer('ENC soundings (m)', layer((f, resolution) => {
+  const soundingLayer = layer((f, resolution) => {
     if (resolution > 10 || f.get('layer') !== 'SOUNDG') return undefined;
     const depth = f.get('depth_m');
     if (!Number.isFinite(depth)) return undefined;
-    if (!soundings.has(depth)) soundings.set(depth, label(String(depth), '#16455c', '12px sans-serif'));
+    if (!soundings.has(depth)) {
+      soundings.set(depth, label(String(depth), palette.ink, '12px sans-serif', palette.halo));
+    }
     return soundings.get(depth);
-  }, {declutter: true}));
+  }, {declutter: true});
+  api.addOverlayLayer('ENC soundings (m)', soundingLayer);
+  function refreshPalette() {
+    const next = activePalette();
+    if (palette === next) return;
+    const recolor = palette.bands !== next.bands;
+    palette = next;
+    if (recolor) {
+      depths.changed();
+      marks.changed();
+    }
+    soundings.clear();
+    soundingLayer.changed();
+  }
+  document.addEventListener('change', refreshPalette);
+  new MutationObserver(refreshPalette).observe(document.documentElement, {
+    attributes: true, attributeFilter: ['class'],
+  });
 
-  function markColor(key) {
-    if (key === 'LIGHTS') return '#782a9f';
-    if (['WRECKS', 'UWTROC', 'OBSTRN'].includes(key)) return '#ab1746';
-    return '#134942';
+  function markType(key) {
+    if (key === 'LIGHTS') return 'light';
+    if (['WRECKS', 'UWTROC', 'OBSTRN'].includes(key)) return 'hazard';
+    return 'aid';
   }
 })();

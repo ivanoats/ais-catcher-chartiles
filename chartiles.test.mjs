@@ -36,12 +36,14 @@ class NativeTile extends EventEmitter {
     this.emit('change');
   }
 }
-function load({version = 5, native = true, href = 'http://localhost:8100/?tab=map'} = {}) {
+function load({dark = false, version = 5, native = true, href = 'http://localhost:8100/?tab=map'} = {}) {
   const layers = new Map();
   const notices = [];
   const timers = new Map();
   let nextTimer = 0;
-  const settings = {map_overlay: ['ENC marks', 'ENC marks']};
+  let themeChanged, mapChanged;
+  let redraws = 0;
+  const settings = {dark_mode: dark, map_day: 'CharTiles', map_night: 'CharTiles', map_overlay: ['ENC marks', 'ENC marks']};
   const api = {
     PLUGIN_API_VERSION: version, settings,
     addTileLayer: (name, layer) => layers.set(name, {type: 'base', ...layer.options}),
@@ -52,11 +54,15 @@ function load({version = 5, native = true, href = 'http://localhost:8100/?tab=ma
     loadPlugins: previousHook, AISCatcher: api,
     ol: {
       source: native ? {PMTilesVector: NativeSource} : {},
-      layer: {VectorTile: Options},
+      layer: {VectorTile: class extends Options { changed() { redraws++; } }},
       style: {Style: Options, Stroke: Options, Fill: Options, Text: Options},
     },
   };
   const document = {
+    addEventListener(type, callback) {
+      assert.equal(type, 'change');
+      mapChanged = callback;
+    },
     createElement: type => {
       assert.equal(type, 'div');
       return {style: {}};
@@ -67,6 +73,10 @@ function load({version = 5, native = true, href = 'http://localhost:8100/?tab=ma
     },
   };
   runInNewContext(plugin, {
+    MutationObserver: class {
+      constructor(callback) { themeChanged = callback; }
+      observe() {}
+    },
     window, document, location: {href}, URL,
     setTimeout: (callback, delay) => {
       assert.equal(delay, 15000);
@@ -79,6 +89,16 @@ function load({version = 5, native = true, href = 'http://localhost:8100/?tab=ma
   assert.equal(window.loadPlugins, previousHook);
   assert.deepEqual(settings.map_overlay, ['ENC marks', 'ENC marks']);
   return {
+    selectMap(kind, name) {
+      settings[kind] = name;
+      mapChanged();
+      return redraws;
+    },
+    setDark(value) {
+      settings.dark_mode = value;
+      themeChanged();
+      return redraws;
+    },
     layers, notice: notices[0], timers,
     source: layers.get('CharTiles')?.source,
     expire: () => {
@@ -116,13 +136,13 @@ test('plugin metadata, native source and relative archive URL', () => {
   });
   assert.equal(notice.textContent, inspection);
   assert.match(notice.style.cssText, /pointer-events:none/);
-  assert.deepEqual([...layers.keys()], ['CharTiles', 'ENC depths', 'ENC marks', 'ENC soundings (m)']);
+  assert.deepEqual([...layers.keys()], ['CharTiles', 'CharTiles Dark', 'ENC depths', 'ENC marks', 'ENC soundings (m)']);
   assert.equal(layers.get('CharTiles').type, 'base');
   for (const [name, layer] of layers) {
     assert.equal(layer.source, source);
     assert.equal(layer.visible, false);
     assert.equal(layer.renderMode, 'vector');
-    assert.equal(layer.type, name === 'CharTiles' ? 'base' : 'overlay');
+    assert.equal(layer.type, name.startsWith('CharTiles') ? 'base' : 'overlay');
   }
   assert.equal(layers.get('ENC marks').declutter, true);
   assert.equal(layers.get('ENC soundings (m)').declutter, true);
@@ -192,6 +212,65 @@ test('soundings retain meter labels, cutoff, finite values and cache', () => {
     assertUndefined(style(feature('SOUNDG', {depth_m: depth}), 1));
   }
   assertUndefined(style(feature('DEPARE', {depth_m: 3.7}), 1));
+});
+
+test('night soundings use a subtle outline and refresh on theme changes only', () => {
+  const {layers, setDark} = load({dark: true});
+  const style = layers.get('ENC soundings (m)').style;
+  const point = feature('SOUNDG', {depth_m: 3.7});
+  const night = style(point, 10);
+  const outline = rendered => plain(textStyle(rendered).stroke.options);
+  assert.deepEqual(outline(night), {color: 'rgba(255,255,255,0.25)', width: 3});
+  assert.equal(setDark(true), 0);
+  assert.equal(style(point, 10), night);
+  assert.equal(setDark(false), 1);
+  assert.deepEqual(outline(style(point, 10)), {color: '#fff', width: 3});
+  assert.equal(setDark(true), 2);
+  assert.deepEqual(outline(style(point, 10)), outline(night));
+  assert.deepEqual(outline(layers.get('ENC marks').style(feature('LIGHTS'))), {color: '#fff', width: 3});
+});
+
+test('soundings follow the active basemap even when the theme stays the same', () => {
+  const {layers, setDark, selectMap} = load({dark: true});
+  const style = layers.get('ENC soundings (m)').style;
+  const point = feature('SOUNDG', {depth_m: 35.3});
+  const current = () => textStyle(style(point, 10));
+  assert.equal(current().fill.options.color, '#16455c');
+  assert.equal(selectMap('map_night', 'OpenFreeMap Dark'), 1);
+  const bright = current();
+  assert.equal(bright.fill.options.color, '#f0faff');
+  assert.deepEqual(plain(bright.stroke.options), {color: '#102733', width: 3});
+  assert.equal(selectMap('map_day', 'AIS-catcher Dark'), 1);
+  assert.equal(setDark(false), 1);
+  assert.equal(current(), bright);
+  assert.equal(selectMap('map_day', 'CharTiles'), 2);
+  assert.equal(current().fill.options.color, '#16455c');
+  assert.equal(selectMap('map_day', 'OpenFreeMap Dark (no labels)'), 3);
+  assert.equal(current().fill.options.color, '#f0faff');
+});
+
+test('CharTiles Dark recolors all three overlays and restores them on a basemap switch', () => {
+  const {layers, selectMap, setDark} = load({dark: true});
+  const base = layers.get('CharTiles Dark');
+  assert.equal(base.background, '#091827');
+  assert.equal(fillColor(base.style(feature('LNDARE'))), '#35383f');
+  assert.equal(stroke(base.style(feature('COALNE'))).color, '#c1aa81');
+  const depths = layers.get('ENC depths').style;
+  const mark = () => textStyle(layers.get('ENC marks').style(feature('WRECKS')));
+  const ink = () => textStyle(layers.get('ENC soundings (m)').style(feature('SOUNDG', {depth_m: 6}), 10)).fill.options.color;
+  assert.equal(selectMap('map_night', 'CharTiles Dark'), 3);
+  assert.equal(ink(), '#d0e6f2');
+  assert.equal(mark().fill.options.color, '#ff8894');
+  assert.equal(stroke(depths(feature('DEPCNT'))).color, '#5794ad');
+  assert.deepEqual([-1, 0, 3.6, 5.4, 9.1].map(DRVAL1 => fillColor(depths(feature('DEPARE', {DRVAL1})))),
+    ['#34675d', '#22677b', '#194b65', '#12344f', undefined]);
+  assert.equal(selectMap('map_night', 'OpenFreeMap Dark'), 6);
+  assert.equal(ink(), '#f0faff');
+  assert.equal(mark().fill.options.color, '#ab1746');
+  assert.equal(stroke(depths(feature('DEPCNT'))).color, '#204559');
+  assert.equal(selectMap('map_day', 'CharTiles Dark'), 6);
+  assert.equal(setDark(false), 9);
+  assert.equal(ink(), '#d0e6f2');
 });
 
 test('old API and API 5 without native PMTiles fail with a visible warning', () => {
