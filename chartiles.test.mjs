@@ -43,6 +43,7 @@ function load({dark = false, version = 5, native = true, href = 'http://localhos
   let nextTimer = 0;
   const changes = new EventEmitter();
   const redrawn = new Set();
+  const frames = [];
   class VectorTile extends Options {
     changed() { redrawn.add(this); }
   }
@@ -88,6 +89,7 @@ function load({dark = false, version = 5, native = true, href = 'http://localhos
         changes.on('theme', this.callback);
       }
     },
+    requestAnimationFrame: callback => frames.push(callback),
     queueMicrotask, window, document, location: {href}, URL,
     setTimeout: (callback, delay) => {
       assert.equal(delay, 15000);
@@ -101,6 +103,12 @@ function load({dark = false, version = 5, native = true, href = 'http://localhos
   assert.deepEqual(settings.map_overlay, ['ENC marks', 'ENC marks']);
   return {
     settings,
+    resetMaps() {
+      changes.emit('click', {target: {closest: selector => selector === '[data-action="applyDefaultSettings"]'}});
+      settings.map_day = 'OpenStreetMap';
+      settings.map_night = 'OpenStreetMap';
+      for (const callback of frames.splice(0)) callback();
+    },
     selectMap(kind, name) {
       settings[kind] = name;
       return trigger('change');
@@ -280,6 +288,19 @@ test('settings restored after plugin load refresh cached day styles without a DO
     assert.equal(stroke(layers.get('ENC depths').style(feature('DEPCNT'))).color, '#5794ad');
     assert.equal(textStyle(layers.get('ENC marks').style(feature('WRECKS'))).fill.options.color, '#ff8894');
   }
+});
+
+test('reset restores default overlay colors without a theme or map change event', async () => {
+  const {layers, selectMap, resetMaps} = load({dark: true});
+  await Promise.resolve();
+  selectMap('map_night', 'CharTiles Dark');
+  const style = layers.get('ENC soundings (m)').style;
+  const point = feature('SOUNDG', {depth_m: 6});
+  assert.equal(textStyle(style(point, 10)).fill.options.color, '#d0e6f2');
+  resetMaps();
+  assert.equal(textStyle(style(point, 10)).fill.options.color, '#16455c');
+  assert.equal(stroke(layers.get('ENC depths').style(feature('DEPCNT'))).color, '#204559');
+  assert.equal(textStyle(layers.get('ENC marks').style(feature('WRECKS'))).fill.options.color, '#ab1746');
 });
 
 test('CharTiles Dark recolors all three overlays and restores them on a basemap switch', () => {

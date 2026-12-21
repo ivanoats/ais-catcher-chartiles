@@ -161,6 +161,12 @@
   // AIS-catcher restores saved settings and URL overrides synchronously after loadPlugins().
   queueMicrotask(refreshPalette);
   document.addEventListener('change', refreshPalette);
+  // Reset restores both maps without changing the theme or firing a select change.
+  document.addEventListener('click', event => {
+    if (event.target.closest?.('[data-action="applyDefaultSettings"]')) {
+      requestAnimationFrame(refreshPalette);
+    }
+  });
   new MutationObserver(refreshPalette).observe(document.documentElement, {
     attributes: true, attributeFilter: ['class'],
   });
